@@ -77,6 +77,8 @@ NotificationStream::NotificationStream(
         throw ErrorResponse(400, "application", "invalid-argument", "start-time is in the future");
     } else if (!startTime && stopTime) {
         throw ErrorResponse(400, "application", "invalid-argument", "stop-time must be used with start-time");
+    } else if (startTime && !sysrepoReplayInfo(m_session).enabled) {
+        throw ErrorResponse(400, "application", "invalid-argument", "start-time requires replay support");
     }
 }
 
