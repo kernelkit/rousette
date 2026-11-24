@@ -33,6 +33,17 @@ sysrepo::YangPushChange yangPushChange(const std::string& str)
     throw std::invalid_argument("Unknown YangPushChange: " + str);
 }
 
+/** @brief The datastore of a YANG push subscription; not every datastore identity has one in sysrepo. */
+sysrepo::Datastore yangPushDatastore(const libyang::DataNode& node)
+{
+    const auto name = node.asTerm().valueStr();
+    try {
+        return datastoreFromString(name);
+    } catch (const std::runtime_error&) {
+        throw ErrorResponse(400, "application", "invalid-attribute", "Unsupported datastore '" + name + "'");
+    }
+}
+
 sysrepo::DynamicSubscription makeStreamSubscription(sysrepo::Session& session, const libyang::DataNode& subscription)
 {
     auto streamNode = subscription.findPath("stream");
@@ -59,7 +70,7 @@ sysrepo::DynamicSubscription makeYangPushOnChangeSubscription(sysrepo::Session& 
 {
     sysrepo::Datastore datastore = sysrepo::Datastore::Running;
     if (auto node = subscription.findPath("ietf-yang-push:datastore")) {
-        datastore = datastoreFromString(node->asTerm().valueStr());
+        datastore = yangPushDatastore(*node);
     } else {
         throw ErrorResponse(400, "application", "invalid-attribute", "Datastore is required for ietf-yang-push:on-change");
     }
@@ -89,7 +100,7 @@ sysrepo::DynamicSubscription makeYangPushPeriodicSubscription(sysrepo::Session& 
 {
     sysrepo::Datastore datastore = sysrepo::Datastore::Running;
     if (auto node = subscription.findPath("ietf-yang-push:datastore")) {
-        datastore = datastoreFromString(node->asTerm().valueStr());
+        datastore = yangPushDatastore(*node);
     } else {
         throw ErrorResponse(400, "application", "invalid-attribute", "Datastore is required for ietf-yang-push:periodic");
     }

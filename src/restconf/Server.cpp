@@ -64,6 +64,16 @@ auto as_restconf_push_update(const std::string& content, const T& time)
     return notifPrefix + libyang::yangTimeFormat(time, libyang::TimezoneInterpretation::Local) + notifMid + content + notifSuffix;
 }
 
+/** @brief Parses the start-time or stop-time of a stream; the URI grammar lets dates such as month 13 through. */
+sysrepo::NotificationTimeStamp streamTime(const std::string& param, const std::string& value)
+{
+    try {
+        return libyang::fromYangTimeFormat<std::chrono::system_clock>(value);
+    } catch (const std::invalid_argument&) {
+        throw ErrorResponse(400, "application", "invalid-argument", param + " is not a valid date and time");
+    }
+}
+
 constexpr auto restconfRoot = "/restconf/";
 constexpr auto yangSchemaRoot = "/yang/";
 constexpr auto netconfStreamRoot = "/streams/";
@@ -208,7 +218,7 @@ struct KeyMismatch {
 /** @brief In case node is a (leaf-)list check if the key values are the same as the keys specified in the lastPathSegment.
  * @return The node where the mismatch occurs */
 std::optional<KeyMismatch> checkKeysMismatch(libyang::Context& ctx, const libyang::DataNode& node, const std::string& lyParentPath, const PathSegment& lastPathSegment)
-{
+try {
     const auto pathPrefix = (lyParentPath.empty() ? "" : lyParentPath) + "/" + lastPathSegment.apiIdent.name();
 
     if (node.schema().nodeType() == libyang::NodeType::List) {
@@ -251,6 +261,9 @@ std::optional<KeyMismatch> checkKeysMismatch(libyang::Context& ctx, const libyan
         }
     }
     return std::nullopt;
+} catch (const std::invalid_argument& e) {
+    // a key value from the data that cannot be quoted in a path
+    throw ErrorResponse(400, "protocol", "invalid-value", e.what());
 }
 
 auto childLeafValue(const libyang::DataNode& node, const std::string& childName)
@@ -1093,10 +1106,10 @@ Server::Server(
                     xpathFilter = std::get<std::string>(it->second);
                 }
                 if (auto it = request->queryParams.find("start-time"); it != request->queryParams.end()) {
-                    startTime = libyang::fromYangTimeFormat<std::chrono::system_clock>(std::get<std::string>(it->second));
+                    startTime = streamTime("start-time", std::get<std::string>(it->second));
                 }
                 if (auto it = request->queryParams.find("stop-time"); it != request->queryParams.end()) {
-                    stopTime = libyang::fromYangTimeFormat<std::chrono::system_clock>(std::get<std::string>(it->second));
+                    stopTime = streamTime("stop-time", std::get<std::string>(it->second));
                 }
 
                 NotificationStream::create(

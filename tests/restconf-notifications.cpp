@@ -177,6 +177,7 @@ TEST_CASE("NETCONF notification streams")
         REQUIRE(get("/streams/NETCONF/XML?stop-time=1990-01-01T00:00:00+00:00", {}) == Response{400, plaintextHeaders, "stop-time must be used with start-time"});
         REQUIRE(get("/streams/NETCONF/XML?start-time=" + libyang::yangTimeFormat(std::chrono::system_clock::now() + std::chrono::hours(1), libyang::TimezoneInterpretation::Local), {}) == Response{400, plaintextHeaders, "start-time is in the future"});
         REQUIRE(get("/streams/NETCONF/XML?start-time=2000-01-01T00:00:00+00:00", {}) == Response{400, plaintextHeaders, "start-time requires replay support"});
+        REQUIRE(get("/streams/NETCONF/XML?start-time=2000-13-01T00:00:00+00:00", {}) == Response{400, plaintextHeaders, "start-time is not a valid date and time"});
     }
 
     SECTION("Replays")
