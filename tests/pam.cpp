@@ -58,6 +58,11 @@ TEST_CASE("HTTP PAM auth")
             error = "Cannot parse the user-pass authorization blob";
         }
 
+        SECTION("truncated base64") {
+            input = "Basic YWJjZ";
+            error = "Cannot decode the Basic authorization blob";
+        }
+
         SECTION("invalid user") {
             input = "Basic MDox";
             error = "PAM: pam_authenticate: Authentication failure";

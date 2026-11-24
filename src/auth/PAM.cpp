@@ -7,6 +7,7 @@
 
 #include <boost/algorithm/string.hpp>
 #include <boost/archive/iterators/binary_from_base64.hpp>
+#include <boost/archive/iterators/dataflow_exception.hpp>
 #include <boost/archive/iterators/transform_width.hpp>
 #include <boost/fusion/adapted/struct/adapt_struct.hpp>
 #include <boost/spirit/home/x3.hpp>
@@ -57,7 +58,11 @@ UserPass parseBasicAuth(const std::string& blob)
         throw Error{"Cannot parse the Basic authorization header"};
     }
 
-    b64 = b64_decode(b64);
+    try {
+        b64 = b64_decode(b64);
+    } catch (const boost::archive::iterators::dataflow_exception&) {
+        throw Error{"Cannot decode the Basic authorization blob"};
+    }
 
     iter = b64.begin();
     end = b64.end();
