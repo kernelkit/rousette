@@ -393,6 +393,9 @@ constexpr auto withRestconfExceptions(T func, U rejectWithError)
                 rejectWithError(requestCtx->sess.getContext(), requestCtx->dataFormat.response, requestCtx->req, requestCtx->res, 500, "application", "operation-failed",
                         "Internal server error due to sysrepo exception: "s + e.what(), std::nullopt, std::nullopt);
             }
+        } catch (const std::exception& e) {
+            spdlog::error("{}: Unexpected exception: {}", http::peer_from_request(requestCtx->req), e.what());
+            rejectWithError(requestCtx->sess.getContext(), requestCtx->dataFormat.response, requestCtx->req, requestCtx->res, 500, "application", "operation-failed", "Internal server error.", std::nullopt, std::nullopt);
         }
     };
 }
@@ -1134,6 +1137,10 @@ Server::Server(
 
             res.write_head(e.code, headers);
             res.end(e.errorMessage);
+        } catch (const std::exception& e) {
+            spdlog::error("{}: Unexpected exception: {}", http::peer_from_request(req), e.what());
+            res.write_head(500, {TEXT_PLAIN, CORS});
+            res.end("Internal server error.");
         }
     });
 
@@ -1178,6 +1185,10 @@ Server::Server(
 
             res.write_head(e.code, headers);
             res.end(e.errorMessage);
+        } catch (const std::exception& e) {
+            spdlog::error("{}: Unexpected exception: {}", http::peer_from_request(req), e.what());
+            res.write_head(500, {TEXT_PLAIN, CORS});
+            res.end("Internal server error.");
         }
     });
 
@@ -1367,6 +1378,9 @@ Server::Server(
             } catch (const sysrepo::ErrorWithCode& e) {
                 spdlog::error("Sysrepo exception: {}", e.what());
                 rejectWithError(sess.getContext(), dataFormat.response, req, res, 500, "application", "operation-failed", "Internal server error due to sysrepo exception.", std::nullopt);
+            } catch (const std::exception& e) {
+                spdlog::error("{}: Unexpected exception: {}", http::peer_from_request(req), e.what());
+                rejectWithError(sess.getContext(), dataFormat.response, req, res, 500, "application", "operation-failed", "Internal server error.", std::nullopt);
             }
         });
 
