@@ -200,7 +200,7 @@ TEST_CASE("Plain patch")
       {
         "error-type": "application",
         "error-tag": "operation-failed",
-        "error-message": "Validation failed. Invalid input data."
+        "error-message": "Validation failed: Must condition \"lower-frequency < upper-frequency\" not satisfied. (path \"/example:channel-plan/channel[name='coriant']\")"
       }
     ]
   }

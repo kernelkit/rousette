@@ -6,6 +6,7 @@
 */
 
 #include <experimental/iterator>
+#include <sstream>
 #include <libyang-cpp/Enum.hpp>
 #include <libyang-cpp/Time.hpp>
 #include <nghttp2/asio_http2_server.h>
@@ -392,16 +393,29 @@ constexpr auto withRestconfExceptions(T func, U rejectWithError)
             } else if (e.code() == sysrepo::ErrorCode::ItemAlreadyExists) {
                 rejectWithError(requestCtx->sess.getContext(), requestCtx->dataFormat.response, requestCtx->req, requestCtx->res, 409, "application", "resource-denied", "Resource already exists.", std::nullopt, std::nullopt);
             } else if (e.code() == sysrepo::ErrorCode::ValidationFailed) {
-                bool isAction = requestCtx->restconfRequest.path != "/" && requestCtx->sess.getContext().findPath(requestCtx->restconfRequest.path).nodeType() == libyang::NodeType::Action;
-                /*
-                 * FIXME: This happens on invalid input data (e.g., missing mandatory nodes) or missing action data node.
-                 * The former (invalid input data) should probably be validated by libyang's parseOp but it only parses.
-                 * Is there better way? At least somehow extract logs? We can check if the action node exists before
-                 * sending the RPC but that is racy because two sysrepo operations must be done (query + rpc) and
-                 * operational DS cannot be locked.
-                 */
-                rejectWithError(requestCtx->sess.getContext(), requestCtx->dataFormat.response, requestCtx->req, requestCtx->res, 400, "application", "operation-failed",
-                        "Validation failed. Invalid input data"s + (isAction ? " or the action node is not present" : "") + ".", std::nullopt, std::nullopt);
+                // sysrepo-cpp lists the session errors, e.g. a must error-message, one per line after the first
+                std::string reasons;
+                std::istringstream lines{e.what()};
+                std::string line;
+                std::getline(lines, line);
+                while (std::getline(lines, line)) {
+                    if (auto code = line.rfind(" (SR_ERR_"); code != std::string::npos && line.ends_with(")")) {
+                        line.erase(code);
+                    }
+                    line.erase(0, line.find_first_not_of(' '));
+                    if (line.empty() || line == "Validation failed" || line.starts_with("NETCONF: ")) {
+                        continue;
+                    }
+                    reasons += (reasons.empty() ? "" : "; ") + line;
+                }
+                if (!reasons.empty()) {
+                    rejectWithError(requestCtx->sess.getContext(), requestCtx->dataFormat.response, requestCtx->req, requestCtx->res, 400, "application", "operation-failed",
+                            "Validation failed: "s + reasons, std::nullopt, std::nullopt);
+                } else {
+                    bool isAction = requestCtx->restconfRequest.path != "/" && requestCtx->sess.getContext().findPath(requestCtx->restconfRequest.path).nodeType() == libyang::NodeType::Action;
+                    rejectWithError(requestCtx->sess.getContext(), requestCtx->dataFormat.response, requestCtx->req, requestCtx->res, 400, "application", "operation-failed",
+                            "Validation failed. Invalid input data"s + (isAction ? " or the action node is not present" : "") + ".", std::nullopt, std::nullopt);
+                }
             } else {
                 rejectWithError(requestCtx->sess.getContext(), requestCtx->dataFormat.response, requestCtx->req, requestCtx->res, 500, "application", "operation-failed",
                         "Internal server error due to sysrepo exception: "s + e.what(), std::nullopt, std::nullopt);

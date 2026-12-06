@@ -289,7 +289,7 @@ TEST_CASE("invoking actions and rpcs")
       {
         "error-type": "application",
         "error-tag": "operation-failed",
-        "error-message": "Validation failed. Invalid input data."
+        "error-message": "Validation failed: Mandatory node \"i\" instance does not exist. (path \"/example:test-rpc\"); RPC input validation failed."
       }
     ]
   }
@@ -305,7 +305,7 @@ TEST_CASE("invoking actions and rpcs")
       {
         "error-type": "application",
         "error-tag": "operation-failed",
-        "error-message": "Validation failed. Invalid input data."
+        "error-message": "Validation failed: Mandatory node \"i\" instance does not exist. (path \"/example:test-rpc\"); RPC input validation failed."
       }
     ]
   }
