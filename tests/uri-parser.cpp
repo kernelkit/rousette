@@ -319,6 +319,9 @@ TEST_CASE("URI path parser")
                              {"/restconf/data/example:a/example-augment:b/c", "/example:a/example-augment:b/c", std::nullopt},
                              {"/restconf/data/example:a/example-augment:b/example-augment:c", "/example:a/example-augment:b/c", std::nullopt},
                              {"/restconf/data/example:a/example-augment:b/c/enabled", "/example:a/example-augment:b/c/enabled", std::nullopt},
+                             // a container in a case of an augmented choice needs its module name, the case is not its data parent
+                             {"/restconf/data/example:a/example-augment:d", "/example:a/example-augment:d", std::nullopt},
+                             {"/restconf/data/example:a/example-augment:d/enabled", "/example:a/example-augment:d/enabled", std::nullopt},
                              // rfc 8527
                              {"/restconf/ds/ietf-datastores:running/example:tlc/status", "/example:tlc/status", sysrepo::Datastore::Running},
                              {"/restconf/ds/ietf-datastores:operational/example:tlc/status", "/example:tlc/status", sysrepo::Datastore::Operational},

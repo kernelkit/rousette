@@ -17,4 +17,16 @@ module example-augment {
       }
     }
   }
+
+  augment "/ex:a" {
+    choice port {
+      case d {
+        container d {
+          leaf enabled {
+            type boolean;
+          }
+        }
+      }
+    }
+  }
 }

@@ -376,11 +376,17 @@ std::optional<libyang::SchemaNode> findChildSchemaNode(const libyang::SchemaNode
 
 /** @brief Construct a fully qualified name of the node if needed
  *
- * @return string in the form <module>:<nodeName> if the parent module does not exist or is different from module of @p node else return only name of @p node.
+ * @return string in the form <module>:<nodeName> if the parent data node does not exist or is from a different module than @p node else return only name of @p node.
+ * Choice and case nodes are not data nodes, so they are skipped when looking for the parent.
  */
 std::string maybeQualified(const libyang::SchemaNode& currentNode)
 {
-    if (!currentNode.parent() || currentNode.parent()->module().name() != currentNode.module().name()) {
+    auto parent = currentNode.parent();
+    while (parent && (parent->nodeType() == libyang::NodeType::Choice || parent->nodeType() == libyang::NodeType::Case)) {
+        parent = parent->parent();
+    }
+
+    if (!parent || parent->module().name() != currentNode.module().name()) {
         return currentNode.module().name() + ':' + currentNode.name();
     } else {
         return currentNode.name();
