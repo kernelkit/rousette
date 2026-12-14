@@ -8,15 +8,17 @@
 
 #include <boost/asio.hpp>
 #include <boost/asio/io_context.hpp>
+#include <atomic>
 #include <boost/uuid/random_generator.hpp>
+#include <deque>
 #include <map>
 #include <memory>
 #include <optional>
 #include <string>
+#include <thread>
 #include <sysrepo-cpp/Subscription.hpp>
 #include "http/EventStream.h"
 #include "restconf/SubscribedNotifications.h"
-#include "restconf/SubscriptionBroadcaster.h"
 
 namespace libyang {
 enum class DataFormat;
@@ -41,7 +43,10 @@ public:
         boost::uuids::uuid uuid; ///< UUID is part of the GET URI, it identifies subscriptions for clients
         std::string user; ///< User who initiated the establish-subscription RPC
         std::optional<ReferencedFilter> configuredFilter; ///< The configured filter this subscription refers to, if any
+        std::mutex sinkMutex; ///< Lock for notificationSink and pending
         std::weak_ptr<http::EventStream::EventSignal> notificationSink; ///< Event signal of the connected client's stream
+        std::deque<std::string> pending; ///< Notifications read while no client is connected
+        size_t pendingBytes = 0;
 
         enum class State {
             Start, ///< Subscription is ready to be consumed by a client
@@ -68,10 +73,15 @@ public:
         void terminate(const std::optional<std::string>& reason = std::nullopt);
         bool isReadyToAcceptClient() const;
         void stop();
+        void deliver(const std::string& notification);
 
     private:
         void inactivityStart();
         void inactivityCancel();
+        void readPipe();
+
+        std::atomic<bool> stopReader = false;
+        std::thread reader; ///< Reads the subscription pipe so that sysrepo never blocks on it
     };
 
     DynamicSubscriptions(sysrepo::Session& session, const std::string& streamRootUri, const nghttp2::asio_http2::server::http2& server, const std::chrono::seconds inactivityTimeout);
@@ -116,8 +126,6 @@ public:
 private:
     std::shared_ptr<DynamicSubscriptions::SubscriptionData> m_subscriptionData;
     std::shared_ptr<rousette::http::EventStream::EventSignal> m_signal;
-    boost::asio::io_context& m_io;
-    std::unique_ptr<SubscriptionBroadcaster> m_broadcaster;
 
 protected:
     DynamicSubscriptionHttpStream(

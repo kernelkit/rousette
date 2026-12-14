@@ -16,6 +16,7 @@
 #include "restconf/DynamicSubscriptions.h"
 #include "restconf/Exceptions.h"
 #include "restconf/SubscribedNotifications.h"
+#include "restconf/utils/io.h"
 #include "restconf/utils/sysrepo.h"
 #include "restconf/utils/yang.h"
 
@@ -224,18 +225,16 @@ void DynamicSubscriptions::modifySubscription(sysrepo::Session& session, [[maybe
      * but old-params records still buffered unread in sysrepo's pipe may also land after it.
      * There is (probably) no way of stopping sysrepo producing new events temporarily?
      */
-    if (auto sink = subscriptionData->notificationSink.lock()) {
-        try {
-            auto notification = subscriptionModifiedNotification(session.getContext(), subscriptionData->subscription.subscriptionState(), subscriptionData->configuredFilter);
-            (*sink)(as_restconf_notification(
-                session.getContext(),
-                subscriptionData->dataFormat,
-                notification,
-                std::chrono::time_point_cast<std::chrono::nanoseconds>(std::chrono::system_clock::now())));
-            subscriptionData->subscription.notifSent();
-        } catch (const std::exception& e) {
-            spdlog::warn("{}: failed to send subscription-modified notification: {}", fmt::streamed(*subscriptionData), e.what());
-        }
+    try {
+        auto notification = subscriptionModifiedNotification(session.getContext(), subscriptionData->subscription.subscriptionState(), subscriptionData->configuredFilter);
+        subscriptionData->deliver(as_restconf_notification(
+            session.getContext(),
+            subscriptionData->dataFormat,
+            notification,
+            std::chrono::time_point_cast<std::chrono::nanoseconds>(std::chrono::system_clock::now())));
+        subscriptionData->subscription.notifSent();
+    } catch (const std::exception& e) {
+        spdlog::warn("{}: failed to send subscription-modified notification: {}", fmt::streamed(*subscriptionData), e.what());
     }
 }
 
@@ -380,6 +379,7 @@ DynamicSubscriptions::SubscriptionData::SubscriptionData(
 
     std::lock_guard lock(mutex);
     inactivityStart();
+    reader = std::thread([this]() { readPipe(); });
 }
 
 DynamicSubscriptions::SubscriptionData::~SubscriptionData()
@@ -387,6 +387,8 @@ DynamicSubscriptions::SubscriptionData::~SubscriptionData()
     std::lock_guard lock(mutex);
     inactivityCancel();
     terminate();
+    stopReader = true;
+    reader.join();
 }
 
 void DynamicSubscriptions::SubscriptionData::clientDisconnected()
@@ -399,7 +401,10 @@ void DynamicSubscriptions::SubscriptionData::clientDisconnected()
     }
 
     state = State::Start;
-    notificationSink.reset();
+    {
+        std::lock_guard sinkLock(sinkMutex);
+        notificationSink.reset();
+    }
     inactivityStart();
 }
 
@@ -407,9 +412,61 @@ void DynamicSubscriptions::SubscriptionData::clientConnected(const std::shared_p
 {
     spdlog::debug("{}: client connected", fmt::streamed(*this));
     std::lock_guard lock(mutex);
-    notificationSink = sink;
     inactivityCancel();
     state = State::ReceiverActive;
+
+    std::lock_guard sinkLock(sinkMutex);
+    notificationSink = sink;
+    for (const auto& notification : pending) {
+        (*sink)(notification);
+    }
+    pending.clear();
+    pendingBytes = 0;
+}
+
+/** @brief Hands a notification to the connected client, or keeps it for the next one. */
+void DynamicSubscriptions::SubscriptionData::deliver(const std::string& notification)
+{
+    constexpr size_t MAX_PENDING_BYTES = 1 << 20;
+
+    std::lock_guard sinkLock(sinkMutex);
+    if (auto sink = notificationSink.lock()) {
+        (*sink)(notification);
+        return;
+    }
+
+    pending.push_back(notification);
+    pendingBytes += notification.size();
+    while (pendingBytes > MAX_PENDING_BYTES && pending.size() > 1) {
+        spdlog::debug("{}: no client is reading, dropping the oldest notification", fmt::streamed(*this));
+        pendingBytes -= pending.front().size();
+        pending.pop_front();
+    }
+}
+
+void DynamicSubscriptions::SubscriptionData::readPipe()
+{
+    using namespace std::chrono_literals;
+
+    const auto fd = subscription.fd();
+    while (!stopReader) {
+        if (!utils::pipeWaitForData(fd, 100ms)) {
+            if (utils::pipeIsClosedAndNoData(fd)) {
+                break;
+            }
+            continue;
+        }
+
+        try {
+            subscription.processEvent([this](const std::optional<libyang::DataNode>& notificationTree, const sysrepo::NotificationTimeStamp& time) {
+                if (notificationTree) {
+                    deliver(as_restconf_notification(subscription.getSession().getContext(), dataFormat, *notificationTree, time));
+                }
+            });
+        } catch (const std::exception& e) {
+            spdlog::warn("{}: failed to read a notification: {}", fmt::streamed(*this), e.what());
+        }
+    }
 }
 
 bool DynamicSubscriptions::SubscriptionData::isReadyToAcceptClient() const
@@ -500,7 +557,6 @@ DynamicSubscriptionHttpStream::DynamicSubscriptionHttpStream(
           [this]() { m_subscriptionData->clientDisconnected(); })
     , m_subscriptionData(subscriptionData)
     , m_signal(signal)
-    , m_io(res.io_service())
 {
 }
 
@@ -508,7 +564,6 @@ void DynamicSubscriptionHttpStream::activate()
 {
     m_subscriptionData->clientConnected(m_signal);
     EventStream::activate();
-    m_broadcaster = std::make_unique<SubscriptionBroadcaster>(m_io, m_subscriptionData->subscription, m_subscriptionData->dataFormat, m_signal, m_subscriptionData->mutex);
 }
 
 std::shared_ptr<DynamicSubscriptionHttpStream> DynamicSubscriptionHttpStream::create(

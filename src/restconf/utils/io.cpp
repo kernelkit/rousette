@@ -18,6 +18,16 @@ bool pipeHasData(const int fd)
     return poll(&fds, 1, 0) == 1 && fds.revents & POLLIN;
 }
 
+bool pipeWaitForData(const int fd, const std::chrono::milliseconds timeout)
+{
+    pollfd fds = {
+        .fd = fd,
+        .events = POLLIN,
+        .revents = 0};
+
+    return poll(&fds, 1, timeout.count()) == 1 && fds.revents & POLLIN;
+}
+
 bool pipeIsClosedAndNoData(const int fd)
 {
     pollfd fds = {
