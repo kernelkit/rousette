@@ -68,6 +68,7 @@ public:
             std::chrono::seconds inactivityTimeout,
             std::function<void()> onClientInactiveCallback);
         ~SubscriptionData();
+        void waitForClient();
         void clientDisconnected();
         void clientConnected(const std::shared_ptr<http::EventStream::EventSignal>& notificationSink);
         void terminate(const std::optional<std::string>& reason = std::nullopt);

@@ -136,8 +136,7 @@ void DynamicSubscriptions::establishSubscription(sysrepo::Session& session, cons
         rpcOutput.newPath("id", std::to_string(subId), libyang::CreationOptions::Output);
         rpcOutput.newPath("ietf-restconf-subscribed-notifications:uri", *requestSchemeAndHost + m_restconfStreamUri + "subscribed/" + boost::uuids::to_string(uuid), libyang::CreationOptions::Output);
 
-        std::lock_guard lock(m_mutex);
-        m_subscriptions[uuid] = std::make_shared<SubscriptionData>(
+        auto subscriptionData = std::make_shared<SubscriptionData>(
             std::move(sub),
             dataFormat,
             uuid,
@@ -146,6 +145,10 @@ void DynamicSubscriptions::establishSubscription(sysrepo::Session& session, cons
             *m_server.io_services().at(0),
             m_inactivityTimeout,
             [this, subId]() { terminateSubscription(subId); });
+        subscriptionData->waitForClient();
+
+        std::lock_guard lock(m_mutex);
+        m_subscriptions[uuid] = std::move(subscriptionData);
     } catch (const sysrepo::ErrorWithCode& e) {
         throw ErrorResponse(400, "application", "invalid-attribute", e.what());
     }
@@ -377,9 +380,14 @@ DynamicSubscriptions::SubscriptionData::SubscriptionData(
 {
     spdlog::debug("{}: created", fmt::streamed(*this));
 
+    reader = std::thread([this]() { readPipe(); });
+}
+
+/** @brief Starts the inactivity timer of a new subscription, it needs the object to be owned by a shared_ptr. */
+void DynamicSubscriptions::SubscriptionData::waitForClient()
+{
     std::lock_guard lock(mutex);
     inactivityStart();
-    reader = std::thread([this]() { readPipe(); });
 }
 
 DynamicSubscriptions::SubscriptionData::~SubscriptionData()
